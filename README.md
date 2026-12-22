@@ -4,7 +4,7 @@
 
 Sanctum GeoIP is a self-hosted REST API that turns public IPv4 and IPv6 addresses into approximate locations and network ownership data. It runs on **.NET 11 and C# 15** and reads MaxMind GeoLite2 City and ASN databases locally. The IPs you look up stay off MaxMind’s servers.
 
-[Quick start](#quick-start) · [API](#api) · [Docker](#docker) · [Troubleshooting](#troubleshooting) · [ADHD Homelab](https://adhdhomelab.com/)
+[Quick start](#quick-start) · [API](#api) · [Docker](#docker) · [Publish an image](#publish-to-a-private-registry) · [Troubleshooting](#troubleshooting) · [ADHD Homelab](https://adhdhomelab.com/)
 
 > **Public repository, private API.** Anyone can explore the code and run their own instance. My Neon Sanctum deployment will use [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) for private HTTPS access. Only clients allowed by my tailnet policy will be able to reach it. There’s no public demo endpoint. All localhost links below point to your own machine.
 
@@ -98,13 +98,72 @@ This workflow is an integration example. The repository supplies the lookup API.
 
 ## Docker
 
-The included [Compose file](compose.yaml) uses my private registry and TSDProxy labels. For your own Docker host, build the image locally.
+Run Docker commands from the directory containing `Dockerfile` and `Sanctum.csproj`. Use Linux containers. The multi-stage build restores NuGet packages, publishes the Release build and runs the self-tests. The build does not need your MaxMind credentials or databases.
+
+### Build and run on one host
+
+If you’re building on the same Docker host that will run the API, you can skip the registry.
 
 ```bash
 docker build -t sanctum-geoip:1.2.0 .
 ```
 
-In `compose.yaml`, change the API image to `sanctum-geoip:1.2.0`. Remove the TSDProxy labels if you don’t use it. To access the API only from the Docker host, add this under the `api` service.
+Set `services.api.image` in [compose.yaml](compose.yaml) to `sanctum-geoip:1.2.0`, then skip to [Deploy with Compose or Dockge](#deploy-with-compose-or-dockge).
+
+### Publish to a private registry
+
+Use this path when you build on a workstation and deploy to another host. Replace **`registry.example.com`** with your registry hostname, including the port if required. Use `https://` for web requests only. The commands below work in Bash and PowerShell. On Windows, use `curl.exe` if PowerShell aliases `curl`.
+
+**1. Check connectivity.** Both the build machine and deployment host need access to the registry. Connect to your private network first if required.
+
+```bash
+docker version
+curl -i https://registry.example.com/v2/
+```
+
+HTTP 200 means the registry answered. HTTP 401 means it requires authentication. Neither confirms write access. If required, sign in with an account that can push to the repository.
+
+```bash
+docker login registry.example.com
+```
+
+**2. Build and tag the image.** This example targets an x86-64 Linux server. Use `linux/arm64` for an ARM64 server. Change the release number consistently for future builds.
+
+```bash
+docker build --platform linux/amd64 -t registry.example.com/sanctum-geoip:1.2.0 .
+```
+
+**3. Push and verify the release.** Inspect the remote manifest after the push succeeds.
+
+```bash
+docker push registry.example.com/sanctum-geoip:1.2.0
+docker buildx imagetools inspect registry.example.com/sanctum-geoip:1.2.0
+```
+
+Optionally, update `latest` when you want it to point to this release. Keep the versioned tag in Compose so you can roll back to a known release.
+
+```bash
+docker tag registry.example.com/sanctum-geoip:1.2.0 registry.example.com/sanctum-geoip:latest
+docker push registry.example.com/sanctum-geoip:latest
+```
+
+**4. Pull from the deployment host.** If authentication is required, sign in there with a pull-only account or configure registry credentials for your deployment tool.
+
+```bash
+docker pull registry.example.com/sanctum-geoip:1.2.0
+```
+
+Update only the API image in the existing Compose file. Keep the MaxMind updater and all other service settings.
+
+```yaml
+services:
+  api:
+    image: registry.example.com/sanctum-geoip:1.2.0
+```
+
+### Deploy with Compose or Dockge
+
+Remove the TSDProxy labels if you don’t use it. To access the API only from the Docker host, add this under the `api` service.
 
 ```yaml
 ports:
@@ -122,7 +181,7 @@ docker compose logs updater
 
 Check [local Docker health](http://127.0.0.1:8787/health) if you published the loopback port. For remote clients, use a trusted private HTTPS proxy. The supplied Compose stack publishes no host port by default.
 
-In Docker, the separate MaxMind updater checks daily and shares a database volume with the API. For Dockge, push the image to a registry your host can access, update the image reference and enter the same variables in Dockge’s environment editor. Keep credentials out of the image.
+In Docker, the separate MaxMind updater checks daily and shares a database volume with the API. For Dockge, paste the full Compose file with your updated image reference, enter the same variables in the environment editor and select **Deploy**. Keep credentials out of the image.
 
 ## Private access with Tailscale Serve
 

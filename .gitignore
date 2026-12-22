@@ -10,3 +10,4 @@ secrets/
 *.user
 
 .fake
+publish.ps1
