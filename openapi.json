@@ -1,0 +1,164 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Sanctum GeoIP",
+    "version": "1.2.0",
+    "description": "Check health first. In Authentication paste the API token alone. City locations are approximate. Data by MaxMind, https://www.maxmind.com."
+  },
+  "components": {
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "GEOIP_API_TOKEN without the Bearer prefix"
+      }
+    }
+  },
+  "security": [
+    {
+      "Bearer": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Check City and ASN readiness",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Databases unavailable or health check stale"
+          }
+        },
+        "security": []
+      }
+    },
+    "/stats": {
+      "get": {
+        "summary": "Inspect cache hits, database age and Valkey status",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "503": {
+            "description": "Databases unavailable or health check stale"
+          }
+        }
+      }
+    },
+    "/lookup/{ip}": {
+      "get": {
+        "summary": "Look up a public IPv4 or IPv6 address",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or private IP, empty or oversized batch"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "503": {
+            "description": "Databases unavailable or health check stale"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ip",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "8.8.8.8"
+          }
+        ]
+      }
+    },
+    "/lookup/batch": {
+      "post": {
+        "summary": "Look up a batch and remove duplicate addresses",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or private IP, empty or oversized batch"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "503": {
+            "description": "Databases unavailable or health check stale"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ips"
+                ],
+                "properties": {
+                  "ips": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "ips": [
+                  "8.8.8.8",
+                  "1.1.1.1",
+                  "8.8.8.8"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

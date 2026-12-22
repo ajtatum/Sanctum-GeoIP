@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Sanctum GeoIP + Scalar",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Build Sanctum",
+      "program": "${workspaceFolder}/bin/Debug/net11.0/Sanctum.dll",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "launchSettingsProfile": "",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://127.0.0.1:5087"
+      },
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "Now listening on: (http://127\\.0\\.0\\.1:5087)",
+        "uriFormat": "%s/scalar/v1"
+      }
+    }
+  ]
+}

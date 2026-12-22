@@ -1,0 +1,59 @@
+name: sanctum-geoip
+services:
+  updater:
+    image: ghcr.io/maxmind/geoipupdate:latest
+    restart: unless-stopped
+    environment:
+      GEOIPUPDATE_ACCOUNT_ID_FILE: /run/secrets/account
+      GEOIPUPDATE_LICENSE_KEY_FILE: /run/secrets/license
+      GEOIPUPDATE_EDITION_IDS: GeoLite2-City GeoLite2-ASN
+      GEOIPUPDATE_FREQUENCY: "24"
+    secrets: [account, license]
+    volumes:
+      - databases:/usr/share/GeoIP
+  api:
+    image: registry.bishop-neon.ts.net/sanctum-geoip:1.2.0
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    expose: ["8787"]
+    labels:
+      tsdproxy.enable: "true"
+      tsdproxy.name: "geoip"
+      tsdproxy.container_port: "8787"
+    environment:
+      MEMORY_CACHE_ENABLED: "${MEMORY_CACHE_ENABLED:-true}"
+      MEMORY_CACHE_MAX_SIZE: "${MEMORY_CACHE_MAX_SIZE:-10000}"
+      MEMORY_CACHE_TTL: "${MEMORY_CACHE_TTL:-3600}"
+      GEOIP_CACHE_TTL: "${GEOIP_CACHE_TTL:-604800}"
+      ASN_CACHE_TTL: "${ASN_CACHE_TTL:-86400}"
+      NEGATIVE_CACHE_TTL: "${NEGATIVE_CACHE_TTL:-3600}"
+      BATCH_MAX_SIZE: "${BATCH_MAX_SIZE:-500}"
+      VALKEY_ENABLED: "${VALKEY_ENABLED:-false}"
+      VALKEY_HOST: "${VALKEY_HOST:-valkey}"
+      VALKEY_PORT: "${VALKEY_PORT:-6379}"
+      VALKEY_TLS: "${VALKEY_TLS:-false}"
+      VALKEY_DB: "${VALKEY_DB:-0}"
+      VALKEY_KEY_PREFIX: "${VALKEY_KEY_PREFIX:-sanctum:geoip:}"
+    volumes:
+      - databases:/db:ro
+    secrets: [token, valkey]
+    healthcheck:
+      test: ["CMD","dotnet","Sanctum.dll","--probe"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 2m
+secrets:
+  account:
+    environment: MAXMIND_ACCOUNT_ID
+  license:
+    environment: MAXMIND_LICENSE_KEY
+  token:
+    environment: GEOIP_API_TOKEN
+  valkey:
+    environment: VALKEY_PASSWORD
+volumes:
+  databases: {}

@@ -1,0 +1,32 @@
+# VS Code REST Client reads the project .env file.
+@host = http://127.0.0.1:5087
+@token = {{$dotenv GEOIP_API_TOKEN}}
+
+### Ready after the first download
+GET {{host}}/health
+
+### Cache and DB statistics
+GET {{host}}/stats
+Authorization: Bearer {{token}}
+
+### IPv4
+GET {{host}}/lookup/8.8.8.8
+Authorization: Bearer {{token}}
+
+### IPv6
+GET {{host}}/lookup/2606:4700:4700::1111
+Authorization: Bearer {{token}}
+
+### Returns two results
+POST {{host}}/lookup/batch
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"ips":["8.8.8.8","1.1.1.1","8.8.8.8"]}
+
+### Expect 400
+GET {{host}}/lookup/192.168.185.1
+Authorization: Bearer {{token}}
+
+### Expect 401
+GET {{host}}/stats
