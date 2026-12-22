@@ -6,7 +6,7 @@ Sanctum GeoIP is a self-hosted REST API that turns public IPv4 and IPv6 addresse
 
 [Quick start](#quick-start) · [API](#api) · [Docker](#docker) · [Publish an image](#publish-to-a-private-registry) · [Troubleshooting](#troubleshooting) · [ADHD Homelab](https://adhdhomelab.com/)
 
-> **Public repository, private API.** Anyone can explore the code and run their own instance. My Neon Sanctum deployment will use [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) for private HTTPS access. Only clients allowed by my tailnet policy will be able to reach it. There’s no public demo endpoint. All localhost links below point to your own machine.
+> **Public repository, private API.** Anyone can run their own instance. My Neon Sanctum setup uses [TSDProxy](https://almeidapaulopt.github.io/tsdproxy/) to provide HTTPS inside my tailnet. There’s no public demo. Localhost links refer to your own development machine.
 
 ## Why Sanctum GeoIP?
 
@@ -31,7 +31,7 @@ Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and
 
 ### 1. Configure your credentials
 
-Copy [`.env.example`](.env.example) to `.env`. In PowerShell, use `Copy-Item .env.example .env`. In Bash, use `cp .env.example .env`. Keep your existing file if you’re upgrading.
+Copy [`.env.example`](.env.example) to `.env`. In PowerShell, use `Copy-Item .env.example .env`. In Bash, use `cp .env.example .env`. If you’re upgrading, preserve your credentials and remove any old image or proxy overrides after moving those settings into `compose.yaml`.
 
 | Setting | What to enter |
 | --- | --- |
@@ -108,7 +108,7 @@ If you’re building on the same Docker host that will run the API, you can skip
 docker build -t sanctum-geoip:1.2.0 .
 ```
 
-Set `services.api.image` in [compose.yaml](compose.yaml) to `sanctum-geoip:1.2.0`, then skip to [Deploy with Compose or Dockge](#deploy-with-compose-or-dockge).
+In `compose.yaml`, set `services.api.image` to `sanctum-geoip:1.2.0` and skip to [Deploy with TSDProxy](#deploy-with-tsdproxy). The image must be on the same Docker host.
 
 ### Publish to a private registry
 
@@ -153,7 +153,7 @@ docker push registry.example.com/sanctum-geoip:latest
 docker pull registry.example.com/sanctum-geoip:1.2.0
 ```
 
-Update only the API image in the existing Compose file. Keep the MaxMind updater and all other service settings.
+**5. Set the image in Compose.** Replace the entire `image:` line under `services.api` with the exact image you pushed. Substitute your real registry for `registry.example.com`. Leave the updater image and all other service settings intact.
 
 ```yaml
 services:
@@ -161,43 +161,49 @@ services:
     image: registry.example.com/sanctum-geoip:1.2.0
 ```
 
-### Deploy with Compose or Dockge
+### Deploy with TSDProxy
 
-Remove the TSDProxy labels if you don’t use it. To access the API only from the Docker host, add this under the `api` service.
+This stack assumes **TSDProxy v2 or v3** already watches the target Docker host. TSDProxy discovers the API from Docker labels and forwards tailnet HTTPS on port 443 to HTTP on container port 8787. No Docker host port is published.
 
-```yaml
-ports:
-  - "127.0.0.1:8787:8787"
+1. Confirm that the external network in `compose.yaml` matches the Docker bridge network used by TSDProxy. Use a dedicated proxy network shared only with trusted containers. If needed, create one and attach TSDProxy to it in its own stack first.
+2. Place [compose.yaml](compose.yaml) on the same Docker host as TSDProxy. Use a recent Docker Compose v2 release that supports environment-backed secrets.
+3. Copy `.env.example` to `.env` beside `compose.yaml` if needed. Fill in the three credentials below. Leave `VALKEY_PASSWORD=` present when Valkey is disabled. The image, proxy labels and Docker network belong in `compose.yaml`.
+
+```dotenv
+MAXMIND_ACCOUNT_ID=
+MAXMIND_LICENSE_KEY=
+GEOIP_API_TOKEN=
+VALKEY_ENABLED=false
+VALKEY_PASSWORD=
 ```
 
-Use a recent Docker Compose v2 release with environment-backed secrets. Keep `VALKEY_PASSWORD=` in `.env` even when Valkey is disabled.
+4. From the directory containing `compose.yaml`, validate the configuration and start the services.
 
 ```bash
 docker compose config -q
 docker compose up -d
 docker compose ps
-docker compose logs updater
+docker compose logs --tail 50 updater
 ```
 
-Check [local Docker health](http://127.0.0.1:8787/health) if you published the loopback port. For remote clients, use a trusted private HTTPS proxy. The supplied Compose stack publishes no host port by default.
+The updater downloads both databases into a shared volume and checks daily for updates.
 
-In Docker, the separate MaxMind updater checks daily and shares a database volume with the API. For Dockge, paste the full Compose file with your updated image reference, enter the same variables in the environment editor and select **Deploy**. Keep credentials out of the image.
+5. Find the assigned HTTPS hostname in TSDProxy or the Tailscale admin console. From an authorized tailnet client, open `https://geoip.<your-tailnet>.ts.net/health` using the actual hostname. Expect `{"ready":true}` after both downloads complete.
+6. Use that HTTPS origin in n8n. Send the Bearer token for lookup and statistics routes. Limit tailnet access to intended clients and leave Funnel disabled.
 
-## Private access with Tailscale Serve
+**Network boundary:** The API joins the existing proxy network. Other containers on that network can contact it directly, so keep Bearer authentication enabled. The updater uses a separate network with outbound internet access and has proxy discovery disabled. Neither service needs the Docker socket.
 
-Tailscale is optional for self-hosting. My plan for Neon Sanctum is to let n8n call the API over private HTTPS while keeping the Docker port off the LAN and public internet.
+| Symptom | Check |
+| --- | --- |
+| External network missing | Verify that the external network in `compose.yaml` exists on the Docker host and that TSDProxy is attached to it. |
+| Image pull denied | Check `services.api.image` in `compose.yaml` and the registry credentials on the Docker host. |
+| No tailnet hostname | Confirm the Docker provider watches this host, the proxy is authenticated and the name is available. |
+| HTTP 502 | Check that TSDProxy shares the API network and can reach port 8787 over HTTP. |
+| HTTP 503 from /health | Check the updater logs, MaxMind credentials and shared database volume. |
 
-To use Serve directly on the Docker host, remove the TSDProxy labels, use the loopback port mapping above and sign the host into your tailnet. Check existing Serve routes first. The example assumes the host’s default HTTPS route is free.
+For TSDProxy v1, replace `tsdproxy.port.1` with `tsdproxy.container_port: "8787"`. Use only the label format for your installed version.
 
-```bash
-tailscale serve status
-tailscale serve --bg http://127.0.0.1:8787
-tailscale serve status
-```
-
-Use the HTTPS URL printed by Serve as your API base URL. From an authorized tailnet device, append `/health` to check connectivity. Keep the Bearer token on lookup and statistics requests. Even the token-free health check requires network access to the service.
-
-Restrict access to the intended clients in your tailnet policy. Keep Funnel disabled for this service. See the [Serve CLI reference](https://tailscale.com/docs/reference/tailscale-cli/serve) for other routing options.
+[TSDProxy Docker labels](https://almeidapaulopt.github.io/tsdproxy/docs/v3/providers/docker/)
 
 ## Configuration
 
@@ -213,7 +219,7 @@ Restrict access to the intended clients in your tailnet policy. Keep Funnel disa
 | `NEGATIVE_CACHE_TTL` | `3600` | Lifetime for missing records in seconds |
 | `VALKEY_ENABLED` | `false` | Connect to an existing Valkey or Redis server |
 
-Start with memory caching. To share results across instances, configure the `VALKEY_*` settings in [`.env.example`](.env.example). Use a dedicated key prefix and restrict cache access because keys contain IP addresses.
+Start with memory caching. To share results across instances, configure the `VALKEY_*` settings in `.env` using [`.env.example`](.env.example) as a reference. Use a dedicated key prefix and restrict cache access because keys contain IP addresses.
 
 ## Troubleshooting
 
