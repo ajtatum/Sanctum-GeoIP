@@ -4,8 +4,8 @@ services:
     image: ghcr.io/maxmind/geoipupdate:latest
     restart: unless-stopped
     environment:
-      GEOIPUPDATE_ACCOUNT_ID_FILE: /run/secrets/account
-      GEOIPUPDATE_LICENSE_KEY_FILE: /run/secrets/license
+      GEOIPUPDATE_ACCOUNT_ID: "${MAXMIND_ACCOUNT_ID:?Set MAXMIND_ACCOUNT_ID in .env}"
+      GEOIPUPDATE_LICENSE_KEY: "${MAXMIND_LICENSE_KEY:?Set MAXMIND_LICENSE_KEY in .env}"
       GEOIPUPDATE_EDITION_IDS: GeoLite2-City GeoLite2-ASN
       GEOIPUPDATE_FREQUENCY: "24"
     labels:
@@ -20,14 +20,17 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    secrets: [account, license]
     volumes:
       - databases:/usr/share/GeoIP
 
   api:
     # Replace registry.example.com with your own registry hostname.
-    image: registry.bishop-neon.ts.net/sanctum-geoip:1.2.0
+    image: registry.example.com/sanctum-geoip:1.2.0
     restart: unless-stopped
+    # Use the MaxMind image's built-in successful-update health check.
+    depends_on:
+      updater:
+        condition: service_healthy
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -54,6 +57,9 @@ services:
         max-size: "10m"
         max-file: "3"
     environment:
+      # Compose cannot inject environment-backed secrets into a read-only root filesystem.
+      GEOIP_API_TOKEN: "${GEOIP_API_TOKEN:?Set GEOIP_API_TOKEN in .env}"
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD:-}"
       MEMORY_CACHE_ENABLED: "${MEMORY_CACHE_ENABLED:-true}"
       MEMORY_CACHE_MAX_SIZE: "${MEMORY_CACHE_MAX_SIZE:-10000}"
       MEMORY_CACHE_TTL: "${MEMORY_CACHE_TTL:-3600}"
@@ -69,23 +75,12 @@ services:
       VALKEY_KEY_PREFIX: "${VALKEY_KEY_PREFIX:-sanctum:geoip:}"
     volumes:
       - databases:/db:ro
-    secrets: [token, valkey]
     healthcheck:
       test: ["CMD","dotnet","Sanctum.dll","--probe"]
       interval: 60s
       timeout: 10s
       retries: 3
       start_period: 2m
-
-secrets:
-  account:
-    environment: MAXMIND_ACCOUNT_ID
-  license:
-    environment: MAXMIND_LICENSE_KEY
-  token:
-    environment: GEOIP_API_TOKEN
-  valkey:
-    environment: VALKEY_PASSWORD
 
 volumes:
   databases: {}
