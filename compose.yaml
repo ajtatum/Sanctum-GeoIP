@@ -8,21 +8,51 @@ services:
       GEOIPUPDATE_LICENSE_KEY_FILE: /run/secrets/license
       GEOIPUPDATE_EDITION_IDS: GeoLite2-City GeoLite2-ASN
       GEOIPUPDATE_FREQUENCY: "24"
+    labels:
+      # TSDProxy
+      tsdproxy.enable: "false"
+
+      # DockMon
+      dockmon.tag: "neon-sanctum,infrastructure,registry,critical"
+      com.dockmon.update.policy: "warn"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     secrets: [account, license]
     volumes:
       - databases:/usr/share/GeoIP
+
   api:
+    # Replace registry.example.com with your own registry hostname.
     image: registry.bishop-neon.ts.net/sanctum-geoip:1.2.0
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    networks: [proxy]
     expose: ["8787"]
     labels:
+      # TSDProxy
       tsdproxy.enable: "true"
       tsdproxy.name: "geoip"
-      tsdproxy.container_port: "8787"
+      tsdproxy.port.1: "443/https:8787/http"
+      tsdproxy.dash.label: "Sanctum GeoIP"
+      tsdproxy.dash.icon: "mdi/earth"
+      tsdproxy.dash.category: "Infrastructure"
+      tsdproxy.ephemeral: "false"
+      tsdproxy.containeraccesslog: "true"
+
+      # DockMon
+      dockmon.tag: "neon-sanctum,infrastructure,registry,critical"
+      com.dockmon.update.policy: "warn"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       MEMORY_CACHE_ENABLED: "${MEMORY_CACHE_ENABLED:-true}"
       MEMORY_CACHE_MAX_SIZE: "${MEMORY_CACHE_MAX_SIZE:-10000}"
@@ -46,6 +76,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 2m
+
 secrets:
   account:
     environment: MAXMIND_ACCOUNT_ID
@@ -55,5 +86,11 @@ secrets:
     environment: GEOIP_API_TOKEN
   valkey:
     environment: VALKEY_PASSWORD
+
 volumes:
   databases: {}
+
+networks:
+  proxy:
+    external: true
+    name: "tsdproxy"
